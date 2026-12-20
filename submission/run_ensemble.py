@@ -12,9 +12,6 @@ import re
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
-import onnxruntime as ort
-from ensemble_boxes import weighted_boxes_fusion
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -57,6 +54,8 @@ def extract_image_id(filename):
 
 
 def letterbox(img, new_shape=1280):
+    from PIL import Image
+
     h, w = img.shape[:2]
     r = min(new_shape / h, new_shape / w)
     new_unpad = (int(round(w * r)), int(round(h * r)))
@@ -72,14 +71,14 @@ def letterbox(img, new_shape=1280):
 
 def resolve_model_specs(config, script_dir: Path):
     raw_models = config.get("models")
-    if isinstance(raw_models, list) and raw_models:
+    if raw_models is not None:
+        if not isinstance(raw_models, list) or not raw_models:
+            raise ValueError("Expected a nonempty list of ensemble models")
         specs = []
         for idx, model_cfg in enumerate(raw_models):
-            if not isinstance(model_cfg, dict):
-                continue
-            file_name = model_cfg.get("file")
-            if not file_name:
-                continue
+            if not isinstance(model_cfg, dict) or not model_cfg.get("file"):
+                raise ValueError(f"Missing file for ensemble model {idx + 1}")
+            file_name = model_cfg["file"]
             specs.append(
                 {
                     "name": model_cfg.get("name", chr(ord("A") + idx)),
@@ -89,8 +88,7 @@ def resolve_model_specs(config, script_dir: Path):
                     "weight": float(model_cfg.get("weight", 1.0)),
                 }
             )
-        if specs:
-            return specs
+        return specs
 
     legacy = []
     for idx, suffix in enumerate(["a", "b", "c"]):
@@ -189,12 +187,17 @@ def run_single_model(session, input_name, img_np, orig_shape, imgsz, conf_thresh
 
 
 def load_sessions(model_specs, providers):
+    if not model_specs:
+        raise ValueError("No ensemble models configured")
+    missing = [str(spec["path"]) for spec in model_specs if not spec["path"].is_file()]
+    if missing:
+        raise FileNotFoundError("Missing ONNX weights: " + ", ".join(missing))
+
+    import onnxruntime as ort
+
     sessions = []
     for spec in model_specs:
         path = spec["path"]
-        if not path.exists():
-            print(f"[WARN] Model {spec['name']} not found at {path}")
-            continue
         try:
             session = ort.InferenceSession(str(path), providers=providers)
             sessions.append(
@@ -209,11 +212,13 @@ def load_sessions(model_specs, providers):
                 f"flip={spec['tta_flip']}, weight={spec['weight']}"
             )
         except Exception as e:
-            print(f"[ERROR] Failed to load model {spec['name']}: {e}")
+            raise RuntimeError(f"Failed to load model {path}: {e}") from e
     return sessions
 
 
 def predict_image_ensemble(sessions, img_np, orig_shape):
+    from ensemble_boxes import weighted_boxes_fusion
+
     oh, ow = orig_shape
     all_boxes = []
     all_scores = []
@@ -279,9 +284,7 @@ def main():
     providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
     sessions = load_sessions(MODEL_SPECS, providers)
 
-    if not sessions:
-        output_path.write_text("[]")
-        return
+    from PIL import Image
 
     print(f"Ensemble: {len(sessions)} models, WBF IoU={WBF_IOU}, conf={CONF_THRESHOLD}")
 
@@ -304,6 +307,8 @@ def main():
             for pred in preds:
                 pred["image_id"] = image_id
             all_predictions.extend(preds)
+        except ImportError:
+            raise
         except Exception as e:
             print(f"[ERROR] {img_path.name}: {e}")
             continue
