@@ -45,8 +45,8 @@ elif [ "$#" -ge 12 ]; then
 fi
 
 OUTPUT_ZIP="${PROJECT_DIR}/${OUTPUT_NAME}.zip"
-STAGING=$(mktemp -d)
-trap "rm -rf $STAGING" EXIT
+STAGING=$(mktemp -d "$PROJECT_DIR/.package.XXXXXXXX")
+trap 'rm -rf "$STAGING"' EXIT
 
 echo "=== Packaging ensemble submission ==="
 
@@ -94,12 +94,12 @@ if [ "$TOTAL_SIZE" -gt 420 ]; then
 fi
 
 cd "$STAGING"
-rm -f "$OUTPUT_ZIP"
-zip -0 "$OUTPUT_ZIP" "${ZIP_FILES[@]}"
+zip -0 candidate.zip "${ZIP_FILES[@]}"
 
 echo ""
 echo "=== Validating ==="
-python3 "$SCRIPT_DIR/validate_submission.py" "$OUTPUT_ZIP" || true
+python3 "$SCRIPT_DIR/validate_submission.py" candidate.zip
+mv candidate.zip "$OUTPUT_ZIP"
 
 echo ""
 FINAL_SIZE=$(du -m "$OUTPUT_ZIP" | cut -f1)

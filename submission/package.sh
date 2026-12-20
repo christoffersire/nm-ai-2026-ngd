@@ -37,8 +37,8 @@ fi
 OUTPUT_ZIP="${PROJECT_DIR}/${OUTPUT_NAME}.zip"
 
 # Staging directory
-STAGING=$(mktemp -d)
-trap "rm -rf $STAGING" EXIT
+STAGING=$(mktemp -d "$PROJECT_DIR/.package.XXXXXXXX")
+trap 'rm -rf "$STAGING"' EXIT
 
 echo "=== Packaging submission ==="
 
@@ -121,12 +121,12 @@ fi
 
 # Build zip
 cd "$STAGING"
-rm -f "$OUTPUT_ZIP"
-zip -r "$OUTPUT_ZIP" . -x ".*" "__MACOSX/*"
+zip -r candidate.zip . -x ".*" "__MACOSX/*"
 
 echo ""
 echo "=== Validating ==="
-python3 "$SCRIPT_DIR/validate_submission.py" "$OUTPUT_ZIP" || true
+python3 "$SCRIPT_DIR/validate_submission.py" candidate.zip
+mv candidate.zip "$OUTPUT_ZIP"
 
 echo ""
 FINAL_SIZE=$(du -m "$OUTPUT_ZIP" | cut -f1)

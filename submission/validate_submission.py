@@ -9,6 +9,7 @@ Checks:
 - Total uncompressed size ≤420 MB
 - No blocked imports in Python files
 """
+import json
 import re
 import zipfile
 from pathlib import Path
@@ -96,6 +97,14 @@ def validate_zip(zip_path: str) -> list[str]:
         if total_mb > MAX_SIZE_MB:
             issues.append(f"Total size too large: {total_mb:.1f} MB > {MAX_SIZE_MB} MB")
 
+        if "config.json" in names and total_mb <= MAX_SIZE_MB:
+            try:
+                config = json.loads(zf.read("config.json"))
+                if not isinstance(config, dict):
+                    issues.append("Expected a JSON object in config.json")
+            except (ValueError, RuntimeError, zipfile.BadZipFile):
+                issues.append("Invalid config.json")
+
         # Check for blocked imports in Python files
         for name in names:
             if name.endswith(".py"):
@@ -117,17 +126,22 @@ def main():
     parser.add_argument("zip_path", help="Path to submission zip file")
     args = parser.parse_args()
 
-    issues = validate_zip(args.zip_path)
+    try:
+        issues = validate_zip(args.zip_path)
+    except (OSError, zipfile.BadZipFile) as error:
+        raise SystemExit(f"VALIDATION FAILED: {error}") from error
+
     if issues:
         print("VALIDATION FAILED:")
         for issue in issues:
             print(f"  ✗ {issue}")
-    else:
-        print("VALIDATION PASSED")
-        with zipfile.ZipFile(args.zip_path) as zf:
-            total = sum(i.file_size for i in zf.infolist() if not i.is_dir())
-            print(f"  Files: {len(zf.namelist())}")
-            print(f"  Size: {total / 1024 / 1024:.1f} MB")
+        raise SystemExit(1)
+
+    print("VALIDATION PASSED")
+    with zipfile.ZipFile(args.zip_path) as zf:
+        total = sum(i.file_size for i in zf.infolist() if not i.is_dir())
+        print(f"  Files: {len(zf.namelist())}")
+        print(f"  Size: {total / 1024 / 1024:.1f} MB")
 
 
 if __name__ == "__main__":

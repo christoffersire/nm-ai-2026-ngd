@@ -1,5 +1,27 @@
 # NM i AI 2026 — NorgesGruppen Object Detection
 
+A shelf detector can draw the right box around a product and still get its name wrong. The [scoring test](scoring/tests/test_scorer.py#L43-L50) shows why that still earns detection credit, worth 70% of the score. The [ensemble](submission/run_ensemble.py) combines predictions from two YOLO11x detectors trained on the same corrected labels.
+
+## Run the checks on a CPU
+
+From the repository root, with [uv](https://docs.astral.sh/uv/) installed, run the scorer tests on synthetic boxes.
+
+```sh
+uv run --python 3.13 --with numpy==2.5.5 --with pytest==9.2.0 python -m pytest -q scoring/tests
+```
+
+Add `submission/tests` to the command to check packaging and missing weights too. Those checks use Bash, `zip` and temporary files. Neither suite needs competition images, model weights or a GPU.
+
+To try the [full packaging and inference check](submission/check_ensemble.py), use a Python environment with ONNX, ONNX Runtime, Pillow, NumPy and ensemble-boxes installed.
+
+```sh
+python submission/check_ensemble.py
+```
+
+The check generates tiny ONNX models that always return the same box, packages them and runs the ZIP contents on a synthetic image. It checks that two or three predictions become one box and that a corrupt model stops the run.
+
+The scores below come from the competition. For inference, supply trained ONNX files to [package_ensemble.sh](submission/package_ensemble.sh). It builds the ensemble configuration inside the ZIP. The checked-in [config.json](submission/config.json) is for a separate detector and classifier. An ensemble run requires every configured model to load before it writes predictions.
+
 ## Competition Overview
 
 Norwegian AI Championship (NM i AI) 2026, March 19-22. The NorgesGruppen Data task: detect and classify grocery products on store shelf images.
